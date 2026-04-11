@@ -1,0 +1,35 @@
+<view class="settings-page">
+  <view class="settings-card headline-card">
+    <text class="headline-title">电机动作时间</text>
+    <text class="headline-subtitle">设置正转/反转运行时间，以及解锁后的保持时间。</text>
+  </view>
+
+  <view class="settings-card">
+    <view class="setting-header">
+      <text class="setting-title">电机运行时间</text>
+      <text class="setting-value">{{motorRunMs}} ms</text>
+    </view>
+    <slider min="100" max="10000" step="100" value="{{motorRunMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleMotorSliderChange" />
+    <input class="number-input" type="number" value="{{motorRunMs}}" bindinput="handleMotorInput" />
+  </view>
+
+  <view class="settings-card">
+    <view class="setting-header">
+      <text class="setting-title">解锁保持时间</text>
+      <text class="setting-value">{{unlockHoldMs}} ms</text>
+    </view>
+    <slider min="100" max="60000" step="100" value="{{unlockHoldMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleHoldSliderChange" />
+    <input class="number-input" type="number" value="{{unlockHoldMs}}" bindinput="handleHoldInput" />
+  </view>
+
+  <view class="settings-card status-card">
+    <text class="setting-title">同步状态</text>
+    <text class="status-copy">{{saveHint}}</text>
+    <text wx:if="{{syncPending}}" class="pending-copy">下次解锁会把当前参数与解锁命令一起发送。</text>
+  </view>
+
+  <view class="button-stack">
+    <button class="primary-button" bindtap="saveTimings" loading="{{saving}}">保存参数</button>
+    <button class="secondary-button" bindtap="pullDeviceConfig" disabled="{{!isConnected}}">读取设备当前参数</button>
+  </view>
+</view>

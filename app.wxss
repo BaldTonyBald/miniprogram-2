@@ -1,0 +1,13 @@
+page {
+  min-height: 100%;
+  background: #eef2f6;
+  color: #101318;
+  font-family: 'SF Pro Display', 'PingFang SC', 'Helvetica Neue', sans-serif;
+}
+
+view,
+text,
+button,
+input {
+  box-sizing: border-box;
+}

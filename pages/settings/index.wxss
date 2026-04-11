@@ -1,0 +1,95 @@
+.settings-page {
+  min-height: 100vh;
+  padding: 30rpx 26rpx 48rpx;
+  background:
+    radial-gradient(circle at top left, rgba(214, 227, 255, 0.7), transparent 35%),
+    linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
+}
+
+.settings-card {
+  margin-bottom: 22rpx;
+  padding: 28rpx;
+  border-radius: 30rpx;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 20rpx 46rpx rgba(33, 48, 64, 0.08);
+}
+
+.headline-title,
+.setting-title,
+.setting-value {
+  color: #101318;
+}
+
+.headline-title {
+  display: block;
+  font-size: 46rpx;
+  font-weight: 700;
+}
+
+.headline-subtitle,
+.status-copy,
+.pending-copy {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #66707d;
+}
+
+.setting-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12rpx;
+}
+
+.setting-title {
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.setting-value {
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.number-input {
+  height: 78rpx;
+  margin-top: 14rpx;
+  padding: 0 22rpx;
+  border-radius: 22rpx;
+  background: #f4f7fb;
+  font-size: 28rpx;
+}
+
+.pending-copy {
+  color: #1f5eff;
+}
+
+.button-stack {
+  display: grid;
+  gap: 16rpx;
+}
+
+.primary-button,
+.secondary-button {
+  height: 92rpx;
+  border-radius: 28rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.primary-button {
+  color: #ffffff;
+  background: linear-gradient(135deg, #1f5eff 0%, #0f7df0 100%);
+}
+
+.secondary-button {
+  color: #21303f;
+  background: #ffffff;
+}
+
+.primary-button::after,
+.secondary-button::after {
+  border: none;
+}

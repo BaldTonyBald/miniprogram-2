@@ -1,0 +1,14 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/settings/index",
+    "pages/logs/logs"
+  ],
+  "window": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "智能门锁",
+    "navigationBarBackgroundColor": "#F3F5F8",
+    "backgroundColor": "#EEF2F6"
+  },
+  "style": "v2"
+}

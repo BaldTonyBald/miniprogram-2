@@ -1,0 +1,57 @@
+<view class="page-shell">
+  <view class="hero-card">
+    <view class="hero-top">
+      <view>
+        <text class="hero-title">智能门锁</text>
+        <text class="hero-subtitle">自动连接 · 电压监控 · 一键解锁</text>
+      </view>
+      <view class="status-chip {{isConnected ? 'connected' : 'disconnected'}}">{{bleStatus}}</view>
+    </view>
+
+    <view class="hero-main">
+      <view>
+        <text class="section-label">当前电池</text>
+        <text class="battery-value">{{batteryVoltage}}</text>
+        <text class="battery-caption">{{batteryCaption}}</text>
+      </view>
+      <view class="battery-badge {{lowBattery ? 'battery-low' : 'battery-normal'}}">
+        {{lowBattery ? '需要充电' : '状态正常'}}
+      </view>
+    </view>
+
+    <view wx:if="{{lowBattery}}" class="warning-strip">
+      电池电压低于 3.25V，请及时充电。
+    </view>
+  </view>
+
+  <view class="info-card">
+    <view class="info-row">
+      <view>
+        <text class="card-title">电机参数</text>
+        <text class="card-subtitle">运行时间 / 保持时间</text>
+      </view>
+      <button class="ghost-button" bindtap="openSettings">去设置</button>
+    </view>
+    <text class="timing-value">{{lockSummary}}</text>
+    <text wx:if="{{syncPending}}" class="sync-tip">下次解锁会把参数与解锁指令一起同步到设备</text>
+  </view>
+
+  <view class="action-grid">
+    <button class="primary-action" bindtap="sendUnlockCmd" disabled="{{!isConnected || isUnlocking}}">
+      {{isUnlocking ? '解锁执行中...' : '一键解锁'}}
+    </button>
+    <button class="secondary-action" bindtap="manualQueryVoltage" disabled="{{!isConnected}}">查询电压</button>
+    <button class="secondary-action" bindtap="startScanAndConnect">{{isConnected ? '重新检查连接' : '自动连接设备'}}</button>
+  </view>
+
+  <view class="log-card">
+    <view class="info-row">
+      <text class="card-title">最近操作</text>
+      <text class="clear-btn" bindtap="clearLog">清空</text>
+    </view>
+    <scroll-view scroll-y="true" class="log-list">
+      <view wx:if="{{!actionLogs.length}}" class="empty-log">等待设备消息...</view>
+      <view wx:for="{{actionLogs}}" wx:key="index" class="log-item">{{item}}</view>
+    </scroll-view>
+  </view>
+</view>
