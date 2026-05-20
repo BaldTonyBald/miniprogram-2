@@ -1,25 +1,47 @@
 <view class="settings-page">
   <view class="settings-card headline-card">
     <text class="headline-title">电机动作时间</text>
-    <text class="headline-subtitle">设置正转/反转运行时间，以及解锁后的保持时间。</text>
+    <text class="headline-subtitle">分别设置解锁时间、保持时间和上锁时间，全部支持 0 到 5 秒、0.1 秒精度，并按设备分别保存。</text>
   </view>
 
   <view class="settings-card">
     <view class="setting-header">
-      <text class="setting-title">电机运行时间</text>
-      <text class="setting-value">{{motorRunMs}} ms</text>
+      <text class="setting-title">当前设备标签</text>
+      <text class="setting-value">{{deviceLabel || '未标记'}}</text>
     </view>
-    <slider min="100" max="10000" step="100" value="{{motorRunMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleMotorSliderChange" />
-    <input class="number-input" type="number" value="{{motorRunMs}}" bindinput="handleMotorInput" />
+    <input class="number-input" type="text" maxlength="20" placeholder="例如：3楼设备 / 4楼设备" value="{{deviceLabel}}" bindinput="handleLabelInput" />
+    <text class="field-tip">{{deviceHint}}</text>
+    <text wx:if="{{deviceName}}" class="field-tip">蓝牙名称：{{deviceName}}</text>
+  </view>
+
+  <view class="settings-card">
+    <view class="setting-header">
+      <text class="setting-title">解锁时间</text>
+      <text class="setting-value">{{unlockRunDisplay}} s</text>
+    </view>
+    <slider min="0" max="5000" step="100" value="{{unlockRunMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleUnlockRunSliderChange" />
+    <input class="number-input" type="digit" value="{{unlockRunDisplay}}" bindinput="handleUnlockRunInput" />
+    <text class="field-tip">范围 0.0 s 到 5.0 s，步进 0.1 s</text>
   </view>
 
   <view class="settings-card">
     <view class="setting-header">
       <text class="setting-title">解锁保持时间</text>
-      <text class="setting-value">{{unlockHoldMs}} ms</text>
+      <text class="setting-value">{{unlockHoldDisplay}} s</text>
     </view>
-    <slider min="100" max="60000" step="100" value="{{unlockHoldMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleHoldSliderChange" />
-    <input class="number-input" type="number" value="{{unlockHoldMs}}" bindinput="handleHoldInput" />
+    <slider min="0" max="5000" step="100" value="{{unlockHoldMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleHoldSliderChange" />
+    <input class="number-input" type="digit" value="{{unlockHoldDisplay}}" bindinput="handleHoldInput" />
+    <text class="field-tip">范围 0.0 s 到 5.0 s，步进 0.1 s</text>
+  </view>
+
+  <view class="settings-card">
+    <view class="setting-header">
+      <text class="setting-title">上锁时间</text>
+      <text class="setting-value">{{lockRunDisplay}} s</text>
+    </view>
+    <slider min="0" max="5000" step="100" value="{{lockRunMs}}" activeColor="#1f5eff" backgroundColor="#d9e1ea" bindchange="handleLockRunSliderChange" />
+    <input class="number-input" type="digit" value="{{lockRunDisplay}}" bindinput="handleLockRunInput" />
+    <text class="field-tip">范围 0.0 s 到 5.0 s，步进 0.1 s</text>
   </view>
 
   <view class="settings-card status-card">

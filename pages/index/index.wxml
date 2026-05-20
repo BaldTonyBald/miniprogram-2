@@ -3,9 +3,15 @@
     <view class="hero-top">
       <view>
         <text class="hero-title">智能门锁</text>
-        <text class="hero-subtitle">自动连接 · 电压监控 · 一键解锁</text>
+        <text class="hero-subtitle">就近连接 · 电压监控 · 一键解锁</text>
       </view>
       <view class="status-chip {{isConnected ? 'connected' : 'disconnected'}}">{{bleStatus}}</view>
+    </view>
+
+    <view class="device-card">
+      <text class="section-label">当前设备</text>
+      <text class="device-label">{{deviceLabel}}</text>
+      <text class="device-name">{{deviceName}}</text>
     </view>
 
     <view class="hero-main">
@@ -28,7 +34,7 @@
     <view class="info-row">
       <view>
         <text class="card-title">电机参数</text>
-        <text class="card-subtitle">运行时间 / 保持时间</text>
+        <text class="card-subtitle">解锁时间 / 保持时间 / 上锁时间</text>
       </view>
       <button class="ghost-button" bindtap="openSettings">去设置</button>
     </view>
@@ -41,7 +47,7 @@
       {{isUnlocking ? '解锁执行中...' : '一键解锁'}}
     </button>
     <button class="secondary-action" bindtap="manualQueryVoltage" disabled="{{!isConnected}}">查询电压</button>
-    <button class="secondary-action" bindtap="startScanAndConnect">{{isConnected ? '重新检查连接' : '自动连接设备'}}</button>
+    <button class="secondary-action" bindtap="startScanAndConnect">{{isConnected ? '重新选择最近设备' : '自动连接最近设备'}}</button>
   </view>
 
   <view class="log-card">

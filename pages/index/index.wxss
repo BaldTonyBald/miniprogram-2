@@ -82,6 +82,31 @@
   align-items: flex-end;
 }
 
+.device-card {
+  margin-top: 26rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(135deg, rgba(232, 240, 251, 0.9) 0%, rgba(245, 248, 252, 0.95) 100%);
+}
+
+.device-label,
+.device-name {
+  display: block;
+}
+
+.device-label {
+  margin-top: 12rpx;
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #1f2733;
+}
+
+.device-name {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #6a7482;
+}
+
 .section-label,
 .card-title {
   display: block;

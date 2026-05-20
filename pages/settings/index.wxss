@@ -62,6 +62,13 @@
   font-size: 28rpx;
 }
 
+.field-tip {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: #7a8594;
+}
+
 .pending-copy {
   color: #1f5eff;
 }

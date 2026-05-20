@@ -4,11 +4,18 @@ const NUS_TX_CHAR_UUID = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E';
 const TARGET_NAME_FRAGMENT = 'Nordic_UART';
 const STORAGE_KEYS = {
   deviceId: 'nordic.lastDeviceId',
-  timings: 'nordic.lockTimings'
+  timings: 'nordic.lockTimings',
+  deviceProfiles: 'nordic.deviceProfiles'
 };
+const MAX_TIMING_MS = 5000;
+const TIMING_STEP_MS = 100;
+const SCAN_SELECTION_DEBOUNCE_MS = 250;
+const MIN_SCAN_WINDOW_MS = 600;
+const SCAN_TIMEOUT_MS = 8000;
 const DEFAULT_TIMINGS = {
-  motorRunMs: 1200,
-  unlockHoldMs: 5000
+  unlockRunMs: 1200,
+  unlockHoldMs: 5000,
+  lockRunMs: 1200
 };
 const LOW_BATTERY_THRESHOLD_MV = 3250;
 
@@ -40,21 +47,76 @@ function ab2str(buffer) {
   return value;
 }
 
-function normalizeTimings(timings) {
-  const motorRunMs = Number(timings.motorRunMs);
-  const unlockHoldMs = Number(timings.unlockHoldMs);
+function sanitizeLabel(label) {
+  return String(label || '').trim().slice(0, 20);
+}
 
-  if (!Number.isFinite(motorRunMs) || !Number.isFinite(unlockHoldMs)) {
+function getDeviceName(device) {
+  return String(device && (device.name || device.localName) || '').trim();
+}
+
+function createDefaultProfile(overrides = {}) {
+  return {
+    label: '',
+    name: '',
+    lockTimings: { ...DEFAULT_TIMINGS },
+    forceConfigOnNextUnlock: false,
+    ...overrides
+  };
+}
+
+function normalizeDeviceProfiles(profiles) {
+  if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) {
+    return {};
+  }
+
+  return Object.keys(profiles).reduce((result, deviceId) => {
+    const profile = profiles[deviceId];
+    const timings = normalizeTimings(profile && profile.lockTimings);
+
+    if (!timings) {
+      return result;
+    }
+
+    result[deviceId] = createDefaultProfile({
+      label: sanitizeLabel(profile && profile.label),
+      name: getDeviceName(profile),
+      lockTimings: timings,
+      forceConfigOnNextUnlock: Boolean(profile && profile.forceConfigOnNextUnlock)
+    });
+    return result;
+  }, {});
+}
+
+function normalizeRssi(device) {
+  const rssi = Number(device && device.RSSI);
+  return Number.isFinite(rssi) ? rssi : -999;
+}
+
+function normalizeTimings(timings) {
+  const unlockRunCandidate = timings && timings.unlockRunMs !== undefined ? timings.unlockRunMs : timings.motorRunMs;
+  const unlockHoldCandidate = timings && timings.unlockHoldMs !== undefined ? timings.unlockHoldMs : null;
+  const lockRunCandidate = timings && timings.lockRunMs !== undefined ? timings.lockRunMs : unlockRunCandidate;
+  const unlockRunMs = Math.round(Number(unlockRunCandidate));
+  const unlockHoldMs = Math.round(Number(unlockHoldCandidate));
+  const lockRunMs = Math.round(Number(lockRunCandidate));
+
+  if (!Number.isFinite(unlockRunMs) || !Number.isFinite(unlockHoldMs) || !Number.isFinite(lockRunMs)) {
     return null;
   }
 
-  if (motorRunMs < 100 || motorRunMs > 10000 || unlockHoldMs < 100 || unlockHoldMs > 60000) {
+  if (unlockRunMs < 0 || unlockRunMs > MAX_TIMING_MS || unlockHoldMs < 0 || unlockHoldMs > MAX_TIMING_MS || lockRunMs < 0 || lockRunMs > MAX_TIMING_MS) {
+    return null;
+  }
+
+  if ((unlockRunMs % TIMING_STEP_MS) !== 0 || (unlockHoldMs % TIMING_STEP_MS) !== 0 || (lockRunMs % TIMING_STEP_MS) !== 0) {
     return null;
   }
 
   return {
-    motorRunMs: Math.round(motorRunMs),
-    unlockHoldMs: Math.round(unlockHoldMs)
+    unlockRunMs,
+    unlockHoldMs,
+    lockRunMs
   };
 }
 
@@ -78,19 +140,41 @@ function parseVoltageMv(text) {
 }
 
 function parseConfigText(text) {
-  const shortMatch = text.match(/^C:(\d+),(\d+)$/);
+  const shortMatch = text.match(/^C:(\d+),(\d+),(\d+)$/);
   if (shortMatch) {
     return normalizeTimings({
-      motorRunMs: Number(shortMatch[1]),
-      unlockHoldMs: Number(shortMatch[2])
+      unlockRunMs: Number(shortMatch[1]),
+      unlockHoldMs: Number(shortMatch[2]),
+      lockRunMs: Number(shortMatch[3])
+    });
+  }
+
+  const legacyShortMatch = text.match(/^C:(\d+),(\d+)$/);
+  if (legacyShortMatch) {
+    const unlockRunMs = Number(legacyShortMatch[1]);
+    return normalizeTimings({
+      unlockRunMs,
+      unlockHoldMs: Number(legacyShortMatch[2]),
+      lockRunMs: unlockRunMs
     });
   }
 
   const longMatch = text.match(/RUN=(\d+),HOLD=(\d+)/);
   if (longMatch) {
+    const unlockRunMs = Number(longMatch[1]);
     return normalizeTimings({
-      motorRunMs: Number(longMatch[1]),
-      unlockHoldMs: Number(longMatch[2])
+      unlockRunMs,
+      unlockHoldMs: Number(longMatch[2]),
+      lockRunMs: unlockRunMs
+    });
+  }
+
+  const namedMatch = text.match(/UNLOCK=(\d+),HOLD=(\d+),LOCK=(\d+)/);
+  if (namedMatch) {
+    return normalizeTimings({
+      unlockRunMs: Number(namedMatch[1]),
+      unlockHoldMs: Number(namedMatch[2]),
+      lockRunMs: Number(namedMatch[3])
     });
   }
 
@@ -104,6 +188,9 @@ App({
     isConnected: false,
     deviceId: '',
     lastDeviceId: '',
+    activeDeviceId: '',
+    activeDeviceLabel: '',
+    activeDeviceName: '',
     batteryVoltageMv: null,
     lowBattery: false,
     lockTimings: { ...DEFAULT_TIMINGS },
@@ -117,13 +204,26 @@ App({
     this.discoveryActive = false;
     this.connecting = false;
     this.reconnectTimer = null;
+    this.discoverySelectionTimer = null;
+    this.discoveryTimeoutTimer = null;
+    this.discoveryStartedAt = 0;
     this.lastLowBatteryNoticeAt = 0;
+    this.discoveryCandidates = {};
 
     const storedTimings = normalizeTimings(wx.getStorageSync(STORAGE_KEYS.timings) || DEFAULT_TIMINGS);
     const lastDeviceId = wx.getStorageSync(STORAGE_KEYS.deviceId) || '';
+    this.deviceProfiles = normalizeDeviceProfiles(wx.getStorageSync(STORAGE_KEYS.deviceProfiles) || {});
+
+    if (lastDeviceId && !this.deviceProfiles[lastDeviceId] && storedTimings) {
+      this.deviceProfiles[lastDeviceId] = createDefaultProfile({
+        lockTimings: storedTimings
+      });
+      this.persistDeviceProfiles();
+    }
 
     this.globalData.lockTimings = storedTimings || { ...DEFAULT_TIMINGS };
     this.globalData.lastDeviceId = lastDeviceId;
+    this.applyActiveProfile(lastDeviceId);
 
     this.registerBluetoothListeners();
     this.initBluetoothAdapter().then(() => {
@@ -166,6 +266,164 @@ App({
     this.messageSubscribers.forEach((listener) => listener(payload));
   },
 
+  persistDeviceProfiles() {
+    wx.setStorageSync(STORAGE_KEYS.deviceProfiles, this.deviceProfiles);
+  },
+
+  getDeviceProfile(deviceId) {
+    return deviceId ? this.deviceProfiles[deviceId] || null : null;
+  },
+
+  ensureDeviceProfile(deviceId, device = {}) {
+    if (!deviceId) {
+      return null;
+    }
+
+    const current = this.getDeviceProfile(deviceId) || createDefaultProfile();
+    const next = createDefaultProfile({
+      ...current,
+      label: sanitizeLabel(current.label),
+      name: getDeviceName(device) || current.name || ''
+    });
+
+    this.deviceProfiles[deviceId] = next;
+    this.persistDeviceProfiles();
+    return next;
+  },
+
+  applyActiveProfile(deviceId, device = {}) {
+    const profile = deviceId ? this.ensureDeviceProfile(deviceId, device) : null;
+
+    this.emitState({
+      activeDeviceId: deviceId || '',
+      activeDeviceLabel: profile ? profile.label : '',
+      activeDeviceName: profile ? profile.name : getDeviceName(device),
+      lockTimings: profile ? { ...profile.lockTimings } : { ...DEFAULT_TIMINGS },
+      forceConfigOnNextUnlock: profile ? profile.forceConfigOnNextUnlock : false,
+      lastDeviceId: deviceId || this.globalData.lastDeviceId
+    });
+
+    if (deviceId) {
+      wx.setStorageSync(STORAGE_KEYS.deviceId, deviceId);
+      this.emitState({ lastDeviceId: deviceId });
+    }
+  },
+
+  persistDeviceLabel(label, deviceId = this.globalData.activeDeviceId) {
+    if (!deviceId) {
+      return null;
+    }
+
+    const profile = this.ensureDeviceProfile(deviceId);
+    profile.label = sanitizeLabel(label);
+    this.deviceProfiles[deviceId] = profile;
+    this.persistDeviceProfiles();
+
+    if (this.globalData.activeDeviceId === deviceId) {
+      this.emitState({ activeDeviceLabel: profile.label });
+    }
+
+    return profile;
+  },
+
+  setProfileForceSync(forceConfigOnNextUnlock, deviceId = this.globalData.activeDeviceId) {
+    if (!deviceId) {
+      return null;
+    }
+
+    const profile = this.ensureDeviceProfile(deviceId);
+    profile.forceConfigOnNextUnlock = Boolean(forceConfigOnNextUnlock);
+    this.deviceProfiles[deviceId] = profile;
+    this.persistDeviceProfiles();
+
+    if (this.globalData.activeDeviceId === deviceId) {
+      this.emitState({ forceConfigOnNextUnlock: profile.forceConfigOnNextUnlock });
+    }
+
+    return profile;
+  },
+
+  getPreferredDeviceId() {
+    return this.globalData.activeDeviceId || this.globalData.lastDeviceId || '';
+  },
+
+  getDiscoveryCandidates() {
+    return Object.keys(this.discoveryCandidates).map((deviceId) => this.discoveryCandidates[deviceId]);
+  },
+
+  pickBestDiscoveredDevice() {
+    const preferredDeviceId = this.getPreferredDeviceId();
+    const candidates = this.getDiscoveryCandidates();
+
+    if (!candidates.length) {
+      return null;
+    }
+
+    candidates.sort((left, right) => {
+      if (right.rssi !== left.rssi) {
+        return right.rssi - left.rssi;
+      }
+
+      if (left.deviceId === preferredDeviceId) {
+        return -1;
+      }
+
+      if (right.deviceId === preferredDeviceId) {
+        return 1;
+      }
+
+      return 0;
+    });
+
+    return candidates[0];
+  },
+
+  clearDiscoveryTimers() {
+    if (this.discoverySelectionTimer) {
+      clearTimeout(this.discoverySelectionTimer);
+      this.discoverySelectionTimer = null;
+    }
+
+    if (this.discoveryTimeoutTimer) {
+      clearTimeout(this.discoveryTimeoutTimer);
+      this.discoveryTimeoutTimer = null;
+    }
+  },
+
+  scheduleDiscoverySelection() {
+    if (!this.discoveryActive || this.connecting || this.globalData.isConnected) {
+      return;
+    }
+
+    const elapsedMs = this.discoveryStartedAt ? Date.now() - this.discoveryStartedAt : 0;
+    const delayMs = Math.max(SCAN_SELECTION_DEBOUNCE_MS, MIN_SCAN_WINDOW_MS - elapsedMs);
+
+    if (this.discoverySelectionTimer) {
+      clearTimeout(this.discoverySelectionTimer);
+    }
+
+    this.discoverySelectionTimer = setTimeout(() => {
+      this.discoverySelectionTimer = null;
+      this.connectBestDiscoveredDevice();
+    }, delayMs);
+  },
+
+  connectBestDiscoveredDevice() {
+    const target = this.pickBestDiscoveredDevice();
+
+    if (!target || this.connecting || this.globalData.isConnected) {
+      return Promise.resolve(false);
+    }
+
+    this.stopDiscovery();
+    return this.connectDevice(target.deviceId, { isAuto: true, device: target }).then(() => true).catch((error) => {
+      if (!this.globalData.isConnected) {
+        this.startDiscovery();
+      }
+      throw error;
+    });
+  },
+
   initBluetoothAdapter() {
     if (this.adapterPromise) {
       return this.adapterPromise;
@@ -193,6 +451,7 @@ App({
     wx.onBluetoothAdapterStateChange((result) => {
       this.emitState({ adapterAvailable: result.available });
       if (!result.available) {
+        this.stopDiscovery();
         this.emitState({
           bleStatus: '蓝牙已关闭',
           isConnected: false,
@@ -227,13 +486,26 @@ App({
         return;
       }
 
-      const target = (result.devices || []).find((device) => this.isTargetDevice(device));
-      if (!target) {
-        return;
-      }
+      (result.devices || []).forEach((device) => {
+        if (!this.isTargetDevice(device)) {
+          return;
+        }
 
-      this.stopDiscovery();
-      this.connectDevice(target.deviceId, { isAuto: true });
+        const candidate = {
+          ...device,
+          name: getDeviceName(device),
+          rssi: normalizeRssi(device)
+        };
+        const previous = this.discoveryCandidates[device.deviceId];
+
+        if (!previous || candidate.rssi >= previous.rssi) {
+          this.discoveryCandidates[device.deviceId] = candidate;
+        }
+      });
+
+      if (this.getDiscoveryCandidates().length) {
+        this.scheduleDiscoverySelection();
+      }
     });
 
     wx.onBLECharacteristicValueChange((result) => {
@@ -242,18 +514,15 @@ App({
   },
 
   isTargetDevice(device) {
-    const name = (device.name || device.localName || '').trim();
-    return Boolean(name) && name.includes(TARGET_NAME_FRAGMENT);
+    const name = getDeviceName(device);
+    const serviceUuids = Array.isArray(device && device.advertisServiceUUIDs) ? device.advertisServiceUUIDs : [];
+    return (Boolean(name) && name.includes(TARGET_NAME_FRAGMENT)) || serviceUuids.some((uuid) => String(uuid).toUpperCase() === NUS_SERVICE_UUID);
   },
 
   startAutoConnect() {
     return this.initBluetoothAdapter().then(() => {
       if (this.globalData.isConnected || this.connecting) {
         return;
-      }
-
-      if (this.globalData.lastDeviceId) {
-        return this.connectDevice(this.globalData.lastDeviceId, { isAuto: true }).catch(() => this.startDiscovery());
       }
 
       return this.startDiscovery();
@@ -265,16 +534,31 @@ App({
       return Promise.resolve();
     }
 
+    this.discoveryCandidates = {};
+    this.discoveryStartedAt = Date.now();
+    this.clearDiscoveryTimers();
     this.emitState({ bleStatus: '扫描中...' });
-    this.pushMessage('state', '开始扫描蓝牙设备');
+    this.pushMessage('state', '开始扫描附近门锁设备');
 
     return promisifyWx('stopBluetoothDevicesDiscovery').catch(() => null).then(() => {
       return promisifyWx('startBluetoothDevicesDiscovery', {
-        services: [NUS_SERVICE_UUID],
         allowDuplicatesKey: false
       });
     }).then(() => {
       this.discoveryActive = true;
+      this.discoveryTimeoutTimer = setTimeout(() => {
+        this.discoveryTimeoutTimer = null;
+        if (this.discoveryActive && !this.globalData.isConnected && !this.connecting) {
+          this.connectBestDiscoveredDevice().then((connected) => {
+            if (!connected && this.discoveryActive) {
+              this.stopDiscovery();
+              this.emitState({ bleStatus: '未发现附近设备' });
+              this.pushMessage('state', '未发现附近门锁设备');
+              this.scheduleReconnect();
+            }
+          }).catch(() => {});
+        }
+      }, SCAN_TIMEOUT_MS);
     });
   },
 
@@ -284,6 +568,8 @@ App({
     }
 
     this.discoveryActive = false;
+    this.discoveryStartedAt = 0;
+    this.clearDiscoveryTimers();
     wx.stopBluetoothDevicesDiscovery({});
   },
 
@@ -343,6 +629,7 @@ App({
       });
     }).then(() => {
       this.connecting = false;
+      this.applyActiveProfile(deviceId, options.device);
       wx.setStorageSync(STORAGE_KEYS.deviceId, deviceId);
       this.emitState({
         bleStatus: '已连接',
@@ -350,9 +637,11 @@ App({
         deviceId,
         lastDeviceId: deviceId
       });
-      this.pushMessage('state', options.isAuto ? '蓝牙已自动连接' : '蓝牙连接成功');
+      this.pushMessage('state', options.isAuto ? `已连接最近设备${this.globalData.activeDeviceLabel ? `：${this.globalData.activeDeviceLabel}` : ''}` : '蓝牙连接成功');
       setTimeout(() => {
-        this.requestDeviceConfig();
+        if (!this.globalData.forceConfigOnNextUnlock) {
+          this.requestDeviceConfig();
+        }
         this.requestVoltage();
       }, 250);
     }).catch((error) => {
@@ -388,8 +677,42 @@ App({
   },
 
   persistLockTimings(timings) {
+    const targetDeviceId = this.getPreferredDeviceId();
+
+    if (!targetDeviceId) {
+      wx.setStorageSync(STORAGE_KEYS.timings, timings);
+      this.emitState({ lockTimings: timings });
+      return;
+    }
+
+    const profile = this.ensureDeviceProfile(targetDeviceId);
+    profile.lockTimings = { ...timings };
+    this.deviceProfiles[targetDeviceId] = profile;
+    this.persistDeviceProfiles();
     wx.setStorageSync(STORAGE_KEYS.timings, timings);
-    this.emitState({ lockTimings: timings });
+
+    if (this.globalData.activeDeviceId === targetDeviceId) {
+      this.emitState({ lockTimings: { ...timings } });
+    }
+  },
+
+  saveDeviceSettings(settings) {
+    const targetDeviceId = this.getPreferredDeviceId();
+
+    if (!targetDeviceId) {
+      return Promise.reject(new Error('missing active device profile'));
+    }
+
+    const normalized = normalizeTimings(settings && settings.timings);
+    if (!normalized) {
+      return Promise.reject(new Error('invalid timings'));
+    }
+
+    this.persistDeviceLabel(settings && settings.label, targetDeviceId);
+    this.persistLockTimings(normalized);
+    this.setProfileForceSync(true, targetDeviceId);
+    this.pushMessage('state', this.globalData.isConnected ? '当前设备参数已保存，下次解锁会同步到设备' : '当前设备参数已保存，连接后解锁时会同步到设备');
+    return Promise.resolve({ deferred: true });
   },
 
   saveLockTimings(timings) {
@@ -399,24 +722,19 @@ App({
     }
 
     this.persistLockTimings(normalized);
-    this.emitState({ forceConfigOnNextUnlock: true });
-
-    if (!this.globalData.isConnected) {
-      this.pushMessage('state', '参数已保存到本地，连接后会同步到设备');
-      return Promise.resolve({ deferred: true });
-    }
-
-    return this.sendCommand(`C${normalized.motorRunMs},${normalized.unlockHoldMs}`).then(() => ({ deferred: false }));
+    this.setProfileForceSync(true);
+    this.pushMessage('state', this.globalData.isConnected ? '参数已保存，下次解锁会同步到设备' : '参数已保存到本地，连接后解锁时会同步到设备');
+    return Promise.resolve({ deferred: true });
   },
 
   triggerUnlock() {
     const timings = this.globalData.lockTimings;
     const shouldSync = this.globalData.forceConfigOnNextUnlock;
-    const command = shouldSync ? `U${timings.motorRunMs},${timings.unlockHoldMs}` : 'U';
+    const command = shouldSync ? `U${timings.unlockRunMs},${timings.unlockHoldMs},${timings.lockRunMs}` : 'U';
 
     return this.sendCommand(command).then(() => {
       if (shouldSync) {
-        this.emitState({ forceConfigOnNextUnlock: false });
+        this.setProfileForceSync(false);
       }
     });
   },
@@ -449,6 +767,10 @@ App({
 
     const config = parseConfigText(text);
     if (config) {
+      if (this.globalData.forceConfigOnNextUnlock) {
+        return;
+      }
+
       this.persistLockTimings(config);
       return;
     }

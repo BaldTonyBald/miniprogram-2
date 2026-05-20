@@ -1,14 +1,20 @@
 const app = getApp();
 
+function formatSeconds(ms) {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
 Page({
   data: {
     bleStatus: '未连接',
     isConnected: false,
+    deviceLabel: '未标记设备',
+    deviceName: '等待发现附近设备',
     batteryVoltage: '--',
     batteryCaption: '点击查询电压',
     lowBattery: false,
     isUnlocking: false,
-    lockSummary: '1200 ms / 5000 ms',
+    lockSummary: '解 1.2 s · 保 5.0 s · 锁 1.2 s',
     syncPending: false,
     actionLogs: []
   },
@@ -32,7 +38,9 @@ Page({
   onShow() {
     app.startAutoConnect();
     if (app.globalData.isConnected) {
-      app.requestDeviceConfig();
+      if (!app.globalData.forceConfigOnNextUnlock) {
+        app.requestDeviceConfig();
+      }
       app.requestVoltage();
     }
   },
@@ -50,11 +58,15 @@ Page({
   applyState(state) {
     const batteryVoltage = state.batteryVoltageMv ? `${(state.batteryVoltageMv / 1000).toFixed(2)} V` : '--';
     const batteryCaption = state.batteryVoltageMv ? `${state.batteryVoltageMv} mV` : '点击查询电压';
-    const lockSummary = `${state.lockTimings.motorRunMs} ms / ${state.lockTimings.unlockHoldMs} ms`;
+    const lockSummary = `解 ${formatSeconds(state.lockTimings.unlockRunMs)} · 保 ${formatSeconds(state.lockTimings.unlockHoldMs)} · 锁 ${formatSeconds(state.lockTimings.lockRunMs)}`;
+    const deviceLabel = state.activeDeviceLabel || '未标记设备';
+    const deviceName = state.activeDeviceName || '等待发现附近设备';
 
     this.setData({
       bleStatus: state.bleStatus,
       isConnected: state.isConnected,
+      deviceLabel,
+      deviceName,
       batteryVoltage,
       batteryCaption,
       lowBattery: state.lowBattery,
@@ -94,7 +106,7 @@ Page({
     }
 
     const timings = app.globalData.lockTimings;
-    const totalDuration = timings.motorRunMs * 2 + timings.unlockHoldMs + 800;
+    const totalDuration = timings.unlockRunMs + timings.unlockHoldMs + timings.lockRunMs + 800;
 
     this.setData({ isUnlocking: true });
     this.unlockTimer = setTimeout(() => {

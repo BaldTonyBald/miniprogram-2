@@ -1,9 +1,29 @@
 const app = getApp();
 
+function parseTenthsSeconds(value) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds)) {
+    return 0;
+  }
+
+  return Math.max(0, Math.min(5000, Math.round(seconds * 10) * 100));
+}
+
+function formatSeconds(ms) {
+  return (ms / 1000).toFixed(1);
+}
+
 Page({
   data: {
-    motorRunMs: 1200,
+    deviceLabel: '',
+    deviceName: '',
+    deviceHint: '请先连接需要设置的设备，再给它标记楼层名称。',
+    unlockRunMs: 1200,
     unlockHoldMs: 5000,
+    lockRunMs: 1200,
+    unlockRunDisplay: '1.2',
+    unlockHoldDisplay: '5.0',
+    lockRunDisplay: '1.2',
     isConnected: false,
     syncPending: false,
     saving: false,
@@ -20,7 +40,7 @@ Page({
   },
 
   onShow() {
-    if (app.globalData.isConnected) {
+    if (app.globalData.isConnected && !app.globalData.forceConfigOnNextUnlock) {
       app.requestDeviceConfig();
     }
   },
@@ -34,36 +54,84 @@ Page({
   applyState(state) {
     if (!this.formDirty) {
       this.setData({
-        motorRunMs: state.lockTimings.motorRunMs,
-        unlockHoldMs: state.lockTimings.unlockHoldMs
+        deviceLabel: state.activeDeviceLabel || '',
+        deviceName: state.activeDeviceName || '',
+        unlockRunMs: state.lockTimings.unlockRunMs,
+        unlockHoldMs: state.lockTimings.unlockHoldMs,
+        lockRunMs: state.lockTimings.lockRunMs,
+        unlockRunDisplay: formatSeconds(state.lockTimings.unlockRunMs),
+        unlockHoldDisplay: formatSeconds(state.lockTimings.unlockHoldMs),
+        lockRunDisplay: formatSeconds(state.lockTimings.lockRunMs)
       });
     }
 
     this.setData({
       isConnected: state.isConnected,
       syncPending: state.forceConfigOnNextUnlock,
-      saveHint: state.isConnected ? '保存后会立即下发到设备，并在下次解锁再次带参同步。' : '当前未连接，保存后将在下次连接/解锁时同步。'
+      deviceHint: state.activeDeviceId ? '可以把当前设备标记为 3 楼设备、4 楼设备等，参数会按设备分别保存。' : '请先连接附近设备，再保存它的独立标签和参数。',
+      saveHint: state.isConnected ? '保存后将在下次一键解锁时与解锁命令一起同步到设备。' : '当前未连接，保存后将在下次连接并解锁时同步。'
     });
   },
 
-  handleMotorSliderChange(event) {
+  handleLabelInput(event) {
     this.formDirty = true;
-    this.setData({ motorRunMs: Number(event.detail.value) });
+    this.setData({
+      deviceLabel: (event.detail.value || '').slice(0, 20)
+    });
+  },
+
+  handleUnlockRunSliderChange(event) {
+    const unlockRunMs = Number(event.detail.value);
+    this.formDirty = true;
+    this.setData({
+      unlockRunMs,
+      unlockRunDisplay: formatSeconds(unlockRunMs)
+    });
   },
 
   handleHoldSliderChange(event) {
+    const unlockHoldMs = Number(event.detail.value);
     this.formDirty = true;
-    this.setData({ unlockHoldMs: Number(event.detail.value) });
+    this.setData({
+      unlockHoldMs,
+      unlockHoldDisplay: formatSeconds(unlockHoldMs)
+    });
   },
 
-  handleMotorInput(event) {
+  handleLockRunSliderChange(event) {
+    const lockRunMs = Number(event.detail.value);
     this.formDirty = true;
-    this.setData({ motorRunMs: Number(event.detail.value || 0) });
+    this.setData({
+      lockRunMs,
+      lockRunDisplay: formatSeconds(lockRunMs)
+    });
+  },
+
+  handleUnlockRunInput(event) {
+    const unlockRunMs = parseTenthsSeconds(event.detail.value || 0);
+    this.formDirty = true;
+    this.setData({
+      unlockRunMs,
+      unlockRunDisplay: event.detail.value || '0'
+    });
   },
 
   handleHoldInput(event) {
+    const unlockHoldMs = parseTenthsSeconds(event.detail.value || 0);
     this.formDirty = true;
-    this.setData({ unlockHoldMs: Number(event.detail.value || 0) });
+    this.setData({
+      unlockHoldMs,
+      unlockHoldDisplay: event.detail.value || '0'
+    });
+  },
+
+  handleLockRunInput(event) {
+    const lockRunMs = parseTenthsSeconds(event.detail.value || 0);
+    this.formDirty = true;
+    this.setData({
+      lockRunMs,
+      lockRunDisplay: event.detail.value || '0'
+    });
   },
 
   pullDeviceConfig() {
@@ -79,21 +147,30 @@ Page({
 
   saveTimings() {
     const payload = {
-      motorRunMs: this.data.motorRunMs,
-      unlockHoldMs: this.data.unlockHoldMs
+      label: this.data.deviceLabel,
+      timings: {
+        unlockRunMs: this.data.unlockRunMs,
+        unlockHoldMs: this.data.unlockHoldMs,
+        lockRunMs: this.data.lockRunMs
+      }
     };
 
     this.setData({ saving: true });
-    app.saveLockTimings(payload).then((result) => {
+    app.saveDeviceSettings(payload).then((result) => {
       this.formDirty = false;
-      this.setData({ saving: false });
+      this.setData({
+        saving: false,
+        unlockRunDisplay: formatSeconds(this.data.unlockRunMs),
+        unlockHoldDisplay: formatSeconds(this.data.unlockHoldMs),
+        lockRunDisplay: formatSeconds(this.data.lockRunMs)
+      });
       wx.showToast({
-        title: result.deferred ? '已保存，待同步' : '参数已保存',
+        title: result.deferred ? '已保存，待解锁同步' : '参数已保存',
         icon: 'success'
       });
     }).catch(() => {
       this.setData({ saving: false });
-      wx.showToast({ title: '参数范围无效', icon: 'none' });
+      wx.showToast({ title: '请先连接设备并检查参数范围', icon: 'none' });
     });
   }
 });
